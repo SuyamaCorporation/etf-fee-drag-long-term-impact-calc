@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ETF 信託報酬 長期ドラッグ インパクト計算機</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50 min-h-screen">
+<div class="max-w-4xl mx-auto px-4 py-8">
+  <h1 class="text-2xl font-bold text-gray-800 mb-2">ETF 信託報酬 長期ドラッグ インパクト計算機</h1>
+  <p class="text-gray-500 text-sm mb-6">信託報酬コストが長期運用に与える影響をシミュレーション</p>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+    <div class="bg-white rounded-xl shadow p-5">
+      <h2 class="font-semibold text-gray-700 mb-4">入力パラメータ</h2>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-600 mb-1" for="initialAmount">初期投資額（万円）</label>
+          <input id="initialAmount" type="number" min="0" step="10" value="100"
+            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-400">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-600 mb-1" for="monthlyAmount">毎月積立額（円）</label>
+          <input id="monthlyAmount" type="number" min="0" step="1000" value="30000"
+            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-400">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-600 mb-1" for="annualReturn">想定年利（%）</label>
+          <input id="annualReturn" type="number" min="0" max="30" step="0.1" value="5"
+            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-400">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-600 mb-1" for="years">保有年数</label>
+          <input id="years" type="number" min="1" max="50" step="1" value="30"
+            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-400">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-600 mb-1" for="expenseRatio">信託報酬率（%/年）</label>
+          <input id="expenseRatio" type="number" min="0" max="3" step="0.001" value="0.0577"
+            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-400">
+        </div>
+        <div>
+          <p class="text-sm font-medium text-gray-600 mb-2">プリセット</p>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="setPreset(0.0577)" class="preset-btn text-xs bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg px-2 py-1 transition" aria-label="eMAXIS Slim 全世界 プリセット">eMAXIS Slim全世界 (0.0577%)</button>
+            <button onclick="setPreset(0.07)" class="preset-btn text-xs bg-green-50 hover:bg-green-100 text-green-700 border border-green-200 rounded-lg px-2 py-1 transition" aria-label="VT プリセット">VT (0.07%)</button>
+            <button onclick="setPreset(0.5)" class="preset-btn text-xs bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg px-2 py-1 transition" aria-label="高コスト例 プリセット">高コスト例 (0.5%)</button>
+          </div>
+        </div>
+      </div>
+      <button onclick="calculate()" class="mt-5 w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg py-2 transition">計算する</button>
+    </div>
+
+    <div class="bg-white rounded-xl shadow p-5">
+      <h2 class="font-semibold text-gray-700 mb-4">結果サマリ</h2>
+      <div id="summary" class="space-y-3 text-sm text-gray-600">
+        <p class="text-gray-400">計算ボタンを押してください</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="bg-white rounded-xl shadow p-5 mb-6">
+    <h2 class="font-semibold text-gray-700 mb-4">資産推移チャート（信託報酬あり vs なし）</h2>
+    <div class="overflow-x-auto">
+      <svg id="chart" width="700" height="320" class="block mx-auto" role="img" aria-label="資産推移ラインチャート"></svg>
+    </div>
+    <div class="flex justify-center gap-6 mt-3 text-sm">
+      <span class="flex items-center gap-1"><span class="inline-block w-5 h-0.5 bg-blue-500"></span> 信託報酬なし</span>
+      <span class="flex items-center gap-1"><span class="inline-block w-5 h-0.5 bg-orange-500"></span> 信託報酬あり</span>
+    </div>
+  </div>
+
+  <div class="bg-white rounded-xl shadow p-5">
+    <h2 class="font-semibold text-gray-700 mb-3">信託報酬率の比較（現在の設定で）</h2>
+    <div id="comparisonTable" class="text-sm text-gray-500">計算後に表示されます</div>
+  </div>
+</div>
+
+<script>
+function escapeHtml(s){
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function setPreset(rate) {
+  document.getElementById('expenseRatio').value = rate;
+  saveInputs();
+}
+
+function fmt(yen) {
+  if (yen >= 1e8) return (yen / 1e8).toFixed(2) + '億円';
+  if (yen >= 1e4) return Math.round(yen / 1e4) + '万円';
+  return Math.round(yen) + '円';
+}
+
+function computeSeries(initial10k, monthlyYen, annualReturnPct, yearsN, expenseRatioPct) {
+  const monthlyGross = annualReturnPct / 100 / 12;
+  const monthlyNet = (annualReturnPct - expenseRatioPct) / 100 / 12;
+  const initial = initial10k * 10000;
+  const dataGross = [], dataNet = [];
+  let balGross = initial, balNet = initial;
+  for (let y = 0; y <= yearsN; y++) {
+    dataGross.push(balGross);
+    dataNet.push(balNet);
+    if (y < yearsN) {
+      for (let m = 0; m < 12; m++) {
+        balGross = balGross * (1 + monthlyGross) + monthlyYen;
+        balNet = balNet * (1 + monthlyNet) + monthlyYen;
+      }
+    }
+  }
+  return { dataGross, dataNet };
+}
+
+function drawChart(dataGross, dataNet, years) {
+  const svg = document.getElementById('chart');
+  const W = 700, H = 320, PAD = { top: 20, right: 20, bottom: 40, left: 80 };
+  const plotW = W - PAD.left - PAD.right;
+  const plotH = H - PAD.top - PAD.bottom;
+  const maxVal = Math.max(...dataGross);
+  const minVal = 0;
+  const range = maxVal - minVal || 1;
+
+  const xOf = i => PAD.left + (i / years) * plotW;
+  const yOf = v => PAD.top + plotH - ((v - minVal) / range) * plotH;
+
+  let paths = `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="資産推移チャート">`;
+
+  // Grid
+  paths += `<rect x="${PAD.left}" y="${PAD.top}" width="${plotW}" height="${plotH}" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>`;
+  for (let i = 0; i <= 4; i++) {
+    const y = PAD.top + (plotH / 4) * i;
+    const v = maxVal - (maxVal / 4) * i;
+    paths += `<line x1="${PAD.left}" y1="${y}" x2="${PAD.left + plotW}" y2="${y}" stroke="#e2e8f0" stroke-width="1"/>`;
+    paths += `<text x="${PAD.left - 5}" y="${y + 4}" text-anchor="end" font-size="11" fill="#94a3b8">${fmt(v)}</text>`;
+  }
+  // X axis ticks
+  const step = Math.ceil(years / 10);
+  for (let y = 0; y <= years; y += step) {
+    paths += `<line x1="${xOf(y)}" y1="${PAD.top + plotH}" x2="${xOf(y)}" y2="${PAD.top + plotH + 5}" stroke="#94a3b8" stroke-width="1"/>`;
+    paths += `<text x="${xOf(y)}" y="${PAD.top + plotH + 18}" text-anchor="middle" font-size="11" fill="#94a3b8">${y}年</text>`;
+  }
+
+  // Lines
+  const lineD = (data) => data.map((v, i) => `${i === 0 ? 'M' : 'L'}${xOf(i)},${yOf(v)}`).join(' ');
+  paths += `<path d="${lineD(dataGross)}" fill="none" stroke="#3b82f6" stroke-width="2.5"/>`;
+  paths += `<path d="${lineD(dataNet)}" fill="none" stroke="#f97316" stroke-width="2.5" stroke-dasharray="6,3"/>`;
+
+  paths += `</svg>`;
+  svg.outerHTML = paths;
+}
+
+function calculate() {
+  const initial = parseFloat(document.getElementById('initialAmount').value) || 0;
+  const monthly = parseFloat(document.getElementById('monthlyAmount').value) || 0;
+  const annualReturn = parseFloat(document.getElementById('annualReturn').value) || 0;
+  const years = parseInt(document.getElementById('years').value) || 1;
+  const expenseRatio = parseFloat(document.getElementById('expenseRatio').value) || 0;
+
+  const { dataGross, dataNet } = computeSeries(initial, monthly, annualReturn, years, expenseRatio);
+  const finalGross = dataGross[dataGross.length - 1];
+  const finalNet = dataNet[dataNet.length - 1];
+  const totalInvested = initial * 10000 + monthly * 12 * years;
+  const dragAmount = finalGross - finalNet;
+  const dragPct = finalGross > 0 ? (dragAmount / finalGross * 100) : 0;
+
+  document.getElementById('summary').innerHTML = `
+    <div class="grid grid-cols-2 gap-3">
+      <div class="bg-blue-50 rounded-lg p-3">
+        <p class="text-xs text-blue-500 font-medium">信託報酬なし（理想）</p>
+        <p class="text-xl font-bold text-blue-700 mt-1">${escapeHtml(fmt(finalGross))}</p>
+      </div>
+      <div class="bg-orange-50 rounded-lg p-3">
+        <p class="text-xs text-orange-500 font-medium">信託報酬あり（実際）</p>
+        <p class="text-xl font-bold text-orange-700 mt-1">${escapeHtml(fmt(finalNet))}</p>
+      </div>
+      <div class="bg-red-50 rounded-lg p-3 col-span-2">
+        <p class="text-xs text-red-500 font-medium">フィードラッグ（コスト損失）</p>
+        <p class="text-xl font-bold text-red-700 mt-1">${escapeHtml(fmt(dragAmount))} <span class="text-sm font-normal">(${escapeHtml(dragPct.toFixed(2))}%減)</span></p>
+      </div>
+      <div class="bg-gray-50 rounded-lg p-3 col-span-2">
+        <p class="text-xs text-gray-500 font-medium">総投資額</p>
+        <p class="text-lg font-semibold text-gray-700 mt-0.5">${escapeHtml(fmt(totalInvested))}</p>
+      </div>
+    </div>
+  `;
+
+  drawChart(dataGross, dataNet, years);
+
+  // Comparison table
+  const presets = [
+    { name: 'eMAXIS Slim全世界', rate: 0.0577 },
+    { name: 'VT', rate: 0.07 },
+    { name: 'iFree NEXT FANG+', rate: 0.7755 },
+    { name: '高コスト例(アクティブ)', rate: 1.5 },
+    { name: '現在の設定', rate: expenseRatio },
+  ];
+  let tableHtml = `<table class="w-full text-sm border-collapse">
+    <thead><tr class="bg-gray-100">
+      <th class="text-left p-2 rounded-tl">ETF/ファンド名</th>
+      <th class="text-right p-2">信託報酬率</th>
+      <th class="text-right p-2">最終資産額</th>
+      <th class="text-right p-2 rounded-tr">コスト損失</th>
+    </tr></thead><tbody>`;
+  for (const p of presets) {
+    const { dataNet: dn } = computeSeries(initial, monthly, annualReturn, years, p.rate);
+    const fv = dn[dn.length - 1];
+    const drag = finalGross - fv;
+    const isCurrentSetting = p.rate === expenseRatio && p.name === '現在の設定';
+    const rowClass = isCurrentSetting ? 'bg-yellow-50' : '';
+    tableHtml += `<tr class="${escapeHtml(rowClass)} border-b border-gray-100">
+      <td class="p-2 font-medium">${escapeHtml(p.name)}</td>
+      <td class="p-2 text-right">${escapeHtml(p.rate.toFixed(4))}%</td>
+      <td class="p-2 text-right font-semibold">${escapeHtml(fmt(fv))}</td>
+      <td class="p-2 text-right text-red-600">-${escapeHtml(fmt(drag))}</td>
+    </tr>`;
+  }
+  tableHtml += `</tbody></table>`;
+  document.getElementById('comparisonTable').innerHTML = tableHtml;
+
+  saveInputs();
+}
+
+function saveInputs() {
+  localStorage.setItem('etf-calc', JSON.stringify({
+    initialAmount: document.getElementById('initialAmount').value,
+    monthlyAmount: document.getElementById('monthlyAmount').value,
+    annualReturn: document.getElementById('annualReturn').value,
+    years: document.getElementById('years').value,
+    expenseRatio: document.getElementById('expenseRatio').value,
+  }));
+}
+
+function loadInputs() {
+  try {
+    const d = JSON.parse(localStorage.getItem('etf-calc') || '{}');
+    if (d.initialAmount) document.getElementById('initialAmount').value = d.initialAmount;
+    if (d.monthlyAmount) document.getElementById('monthlyAmount').value = d.monthlyAmount;
+    if (d.annualReturn) document.getElementById('annualReturn').value = d.annualReturn;
+    if (d.years) document.getElementById('years').value = d.years;
+    if (d.expenseRatio) document.getElementById('expenseRatio').value = d.expenseRatio;
+  } catch(e) {}
+}
+
+['initialAmount','monthlyAmount','annualReturn','years','expenseRatio'].forEach(id => {
+  document.getElementById(id).addEventListener('change', saveInputs);
+});
+
+loadInputs();
+calculate();
+</script>
+</body>
+</html>
